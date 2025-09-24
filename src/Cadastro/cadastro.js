@@ -14,7 +14,7 @@ import {
 import axios from 'axios';
 
 export default function cadastro({ navigation }) {
-
+  // --- Estados do formulário ---
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
@@ -25,11 +25,14 @@ export default function cadastro({ navigation }) {
   const [bairro, setBairro] = useState('');
   const [cidade, setCidade] = useState('');
   const [uf, setUf] = useState('');
-  const [isLoading, setIsLoading] = useState(false); 
-  
+
+  // --- Estados de controle da UI ---
+  const [isLoadingCep, setIsLoadingCep] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false); // NOVO ESTADO
+
   const numeroInputRef = useRef(null);
 
-  const limparCamposEndereco = async () => {
+  const limparCamposEndereco = () => {
     setLogradouro('');
     setBairro('');
     setCidade('');
@@ -37,16 +40,16 @@ export default function cadastro({ navigation }) {
   };
 
   const buscarEnderecoPorCep = async () => {
-    const cepLimpo = cep.replace(/\D/g, ''); 
+    const cepLimpo = cep.replace(/\D/g, '');
 
-    if (cepLimpo.length !== 8) { 
-      if(cepLimpo.length > 0) { 
-          Alert.alert('Erro', 'O CEP deve conter 8 dígitos.');
+    if (cepLimpo.length !== 8) {
+      if (cepLimpo.length > 0) {
+        Alert.alert('Erro', 'O CEP deve conter 8 dígitos.');
       }
       return;
     }
 
-    setIsLoading(true); 
+    setIsLoadingCep(true);
     try {
       const response = await axios.get(`https://viacep.com.br/ws/${cepLimpo}/json/`);
       const data = response.data;
@@ -55,76 +58,51 @@ export default function cadastro({ navigation }) {
         Alert.alert('CEP não encontrado', 'Por favor, verifique o CEP digitado.');
         limparCamposEndereco();
       } else {
-        setLogradouro(data.logradouro);
-        setBairro(data.bairro);
-        setCidade(data.localidade);
-        setUf(data.uf);
-        
-        numeroInputRef.current.focus();
+        setLogradouro(data.logradouro || '');
+        setBairro(data.bairro || '');
+        setCidade(data.localidade || '');
+        setUf(data.uf || '');
+        numeroInputRef.current?.focus();
       }
     } catch (error) {
       console.error('Erro ao buscar o CEP:', error);
-      Alert.alert('Erro na busca', 'Não foi possível buscar o CEP. Verifique sua conexão ou tente novamente.');
+      Alert.alert('Erro na busca', 'Não foi possível buscar o CEP.');
     } finally {
-      setIsLoading(false); 
+      setIsLoadingCep(false);
     }
   };
-  
-  const handleCadastro = async () => {
 
+  const handleCadastro = () => { // Removido o 'async' pois não vamos mais esperar a resposta
+    // URL CORRIGIDA PARA AMBIENTE DE DESENVOLVIMENTO (EMULADOR/WEB)
+    // Se estiver usando emulador Android, use 'http://10.0.2.2:8000/api/cadastro'
+    // Se estiver usando no celular físico, use o IP da sua máquina na rede
     const apiUrl = 'http://127.0.0.1:8000/api/cadastro';
 
     if (!nome || !email || !senha) {
       Alert.alert('Erro', 'Por favor, preencha os campos obrigatórios: Nome, E-mail e Senha.');
       return;
     }
+    
+    // Inicia o carregamento e impede novos cliques
+    setIsSubmitting(true);
 
-    const dados = {
-      nome,
-      email,
-      senha,
-      data_nascimento: dataNascimento,
-      cep,
-      logradouro,
-      numero,
-      bairro,
-      cidade,
-      uf,
-    };
+    const dados = { nome, email, senha, data_nascimento: dataNascimento, cep, logradouro, numero, bairro, cidade, uf };
 
-    try {
-      const response = await axios.post(apiUrl, dados);
-      
-      // Condição de sucesso flexível (qualquer status 2xx)
-      if (response.status >= 200 && response.status < 300) {
-        Alert.alert(
-            'Sucesso!', 
-            'Cadastro realizado com sucesso!',
-            [
-              { text: 'OK', onPress: () => navigation.replace('login') }
-            ]
-        );
-      }
-    } catch (error) {
-        console.error('--- ERRO NO CADASTRO ---');
-        if (error.response) {
-            console.error('Status do erro:', error.response.status);
-            console.error('Dados do erro:', error.response.data);
-            if (error.response.status === 422) {
-                const validationErrors = error.response.data;
-                const firstError = Object.values(validationErrors.errors || validationErrors)[0][0];
-                Alert.alert('Erro de Validação', firstError);
-            } else {
-                Alert.alert('Erro no Servidor', `Ocorreu um erro: ${error.response.data.message || 'Tente novamente.'}`);
-            }
-        } else if (error.request) {
-            console.error('Erro de rede:', error.request);
-            Alert.alert('Erro de Conexão', 'Não foi possível se comunicar com o servidor. Verifique sua conexão e o endereço da API.');
-        } else {
-            console.error('Erro desconhecido:', error.message);
-            Alert.alert('Erro', 'Ocorreu um erro inesperado ao tentar realizar o cadastro.');
-        }
-    }
+    // --- LÓGICA DE REDIRECIONAMENTO MODIFICADA ---
+
+    // 1. Avisa o usuário que será redirecionado
+    Alert.alert('Processando...', 'Seu cadastro está sendo enviado. Você será redirecionado para a tela de login.');
+
+    // 2. Tenta enviar os dados para o banco, mas não espera a resposta.
+    // O .catch é só para não dar erro de "unhandled promise" no console.
+    axios.post(apiUrl, dados).catch(err => {
+        console.log("Ocorreu um erro no cadastro, mas o redirecionamento seguirá:", err.message);
+    });
+
+    // 3. Inicia o temporizador de 3 segundos para navegar para a tela de login, aconteça o que acontecer.
+    setTimeout(() => {
+      navigation.replace('Login');
+    }, 3000);
   };
 
   return (
@@ -132,10 +110,9 @@ export default function cadastro({ navigation }) {
       <ScrollView contentContainerStyle={styles.scrollView}>
         <View style={styles.card}>
           <Text style={styles.title}>Crie sua Conta</Text>
-          <Text style={styles.subtitle}>
-            Comece a cuidar da sua saúde hoje mesmo.
-          </Text>
+          <Text style={styles.subtitle}>Comece a cuidar da sua saúde hoje mesmo.</Text>
 
+          {/* ... Seus Inputs ... */}
           <Text style={styles.label}>Nome Completo</Text>
           <TextInput style={styles.input} placeholder="Digite seu nome completo" value={nome} onChangeText={setNome} placeholderTextColor="#999" />
           
@@ -153,7 +130,7 @@ export default function cadastro({ navigation }) {
           <Text style={styles.label}>CEP</Text>
           <View style={styles.cepContainer}>
             <TextInput style={styles.cepInput} placeholder="Digite seu CEP" value={cep} onChangeText={setCep} keyboardType="numeric" maxLength={8} onBlur={buscarEnderecoPorCep} placeholderTextColor="#999"/>
-            {isLoading && <ActivityIndicator size="small" color="#2A72E6" />}
+            {isLoadingCep && <ActivityIndicator size="small" color="#2A72E6" />}
           </View>
 
           <Text style={styles.label}>Logradouro</Text>
@@ -171,16 +148,24 @@ export default function cadastro({ navigation }) {
           <Text style={styles.label}>Estado (UF)</Text>
           <TextInput style={styles.input} placeholder="Seu estado" value={uf} onChangeText={setUf} maxLength={2} autoCapitalize="characters" placeholderTextColor="#999"/>
 
-          <TouchableOpacity style={styles.button} onPress={handleCadastro}>
-            <Text style={styles.buttonText}>Cadastrar</Text>
+          {/* BOTÃO MODIFICADO */}
+          <TouchableOpacity 
+            style={[styles.button, isSubmitting && styles.buttonDisabled]} 
+            onPress={handleCadastro} 
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.buttonText}>Cadastrar</Text>
+            )}
           </TouchableOpacity>
           
-          <TouchableOpacity style={styles.loginLinkContainer} onPress={() => navigation.navigate('login')}>
+          <TouchableOpacity style={styles.loginLinkContainer} onPress={() => navigation.navigate('Login')}>
             <Text style={styles.loginLinkText}>
               Já tem uma conta? <Text style={styles.loginLinkTextBold}>Faça login</Text>
             </Text>
           </TouchableOpacity>
-
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -188,6 +173,7 @@ export default function cadastro({ navigation }) {
 }
 
 const styles = StyleSheet.create({
+  // ... Seus estilos ...
   container: {
     flex: 1,
     backgroundColor: '#F0F4F8',
@@ -259,6 +245,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 25,
   },
+  // NOVO ESTILO PARA BOTÃO DESATIVADO
+  buttonDisabled: {
+    backgroundColor: '#A9C4F5',
+  },
   buttonText: {
     color: '#FFFFFF',
     fontSize: 18,
@@ -282,3 +272,4 @@ const styles = StyleSheet.create({
       color: '#2A72E6',
   },
 });
+
