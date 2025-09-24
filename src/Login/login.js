@@ -1,6 +1,158 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import axios from 'axios';
 
+// ============================================================================
+// Componente: Buscador de Calorias
+// ============================================================================
+function CalorieFinder() {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const FATSECRET_CLIENT_ID = 'SEU_CLIENT_ID_AQUI';
+  const FATSECRET_CLIENT_SECRET = 'SEU_CLIENT_SECRET_AQUI';
+
+  const accessToken = useRef(null);
+  const tokenExpiry = useRef(0);
+
+  const getFatSecretToken = async () => {
+    if (accessToken.current && Date.now() < tokenExpiry.current) {
+      return accessToken.current;
+    }
+    const credentials = `${FATSECRET_CLIENT_ID}:${FATSECRET_CLIENT_SECRET}`;
+    const encodedCredentials = btoa(credentials);
+    try {
+      const response = await fetch('https://oauth.fatsecret.com/connect/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Authorization': `Basic ${encodedCredentials}` },
+        body: 'grant_type=client_credentials&scope=basic',
+      });
+      if (!response.ok) throw new Error('Falha ao obter o token de autenticação.');
+      const data = await response.json();
+      accessToken.current = data.access_token;
+      tokenExpiry.current = Date.now() + (data.expires_in - 60) * 1000;
+      return accessToken.current;
+    } catch (authError) {
+      console.error("Erro de autenticação:", authError);
+      setError('Erro de autenticação com a API. Verifique suas credenciais.');
+      return null;
+    }
+  };
+
+  const handleSearch = async (e) => {
+    if (e) e.preventDefault();
+    if (!query) {
+      setError('Por favor, digite um alimento para buscar.');
+      return;
+    }
+    if (FATSECRET_CLIENT_ID === 'SEU_CLIENT_ID_AQUI' || FATSECRET_CLIENT_SECRET === 'SEU_CLIENT_SECRET_AQUI') {
+      setError('Credenciais da API não configuradas. Edite o código para adicionar seu Client ID e Secret.');
+      return;
+    }
+    setIsLoading(true);
+    setError(null);
+    setResults([]);
+    try {
+      const token = await getFatSecretToken();
+      if (!token) throw new Error("Token de acesso inválido.");
+      const searchParams = new URLSearchParams({ method: 'foods.search', search_expression: query, format: 'json' });
+      const proxyUrl = 'https://cors-anywhere.herokuapp.com/';
+      const apiUrl = 'https://platform.fatsecret.com/rest/server.api';
+      const response = await fetch(proxyUrl + apiUrl, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: searchParams
+      });
+      if (!response.ok) throw new Error(`Erro na API: ${response.statusText}`);
+      const data = await response.json();
+      setResults(data.foods.food || []);
+    } catch (searchError) {
+      console.error("Erro ao buscar dados:", searchError);
+      setError(`Não foi possível buscar os dados. ${searchError.message}`);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+  
+  const parseDescription = (description) => {
+    const nutrients = { calories: 'N/A', fat: 'N/A', carbs: 'N/A', protein: 'N/A', serving: 'N/A' };
+    const servingMatch = description.match(/Per (.*?)\s-/);
+    if (servingMatch) nutrients.serving = servingMatch[1];
+    const caloriesMatch = description.match(/Calories: ([\d.]+)kcal/);
+    if (caloriesMatch) nutrients.calories = parseFloat(caloriesMatch[1]).toFixed(1);
+    const fatMatch = description.match(/Fat: ([\d.]+)g/);
+    if (fatMatch) nutrients.fat = parseFloat(fatMatch[1]).toFixed(1);
+    const carbsMatch = description.match(/Carbs: ([\d.]+)g/);
+    if (carbsMatch) nutrients.carbs = parseFloat(carbsMatch[1]).toFixed(1);
+    const proteinMatch = description.match(/Protein: ([\d.]+)g/);
+    if (proteinMatch) nutrients.protein = parseFloat(proteinMatch[1]).toFixed(1);
+    return nutrients;
+  };
+
+  return (
+    <div className="bg-gray-100 min-h-screen flex items-center justify-center font-sans p-4">
+      {/* ... JSX do CalorieFinder ... */}
+      <div className="bg-white rounded-2xl shadow-lg p-6 w-full max-w-2xl">
+        <h1 className="text-3xl font-bold text-gray-800 text-center mb-1">Calculadora de Nutrientes</h1>
+        <p className="text-sm text-gray-500 text-center mb-6">Powered by FatSecret API</p>
+
+        <form onSubmit={handleSearch} className="mb-5">
+          <input
+            type="text"
+            className="w-full p-3 border border-gray-300 rounded-lg mb-4 focus:ring-2 focus:ring-blue-500 outline-none"
+            placeholder="Digite um alimento (ex: 'maçã')"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <button
+            type="submit"
+            className={`w-full text-white p-3 rounded-lg font-semibold flex items-center justify-center transition-colors ${isLoading ? 'bg-blue-300 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'}`}
+            disabled={isLoading}
+          >
+            {isLoading ? (
+              <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+            ) : (
+              <span>Buscar</span>
+            )}
+          </button>
+        </form>
+
+        <div className="mt-4 space-y-4">
+          {error && (
+            <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg" role="alert">
+              <strong className="font-bold">Ocorreu um Erro: </strong>
+              <span className="block sm:inline">{error}</span>
+            </div>
+          )}
+
+          {results.length > 0 && results.map((item, index) => {
+            const nutrients = parseDescription(item.food_description);
+            return (
+              <div key={item.food_id + index} className="bg-gray-50 p-5 rounded-lg border border-gray-200">
+                <h2 className="text-xl font-semibold text-gray-800">{item.food_name}</h2>
+                <p className="text-sm text-gray-500 mb-3">Valores por: <span className="font-medium">{nutrients.serving}</span></p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="bg-white p-3 rounded-md shadow-sm text-center"><span className="text-xs text-gray-500">Calorias</span><p className="text-lg font-bold text-blue-600">{nutrients.calories} kcal</p></div>
+                  <div className="bg-white p-3 rounded-md shadow-sm text-center"><span className="text-xs text-gray-500">Proteínas</span><p className="text-lg font-bold text-green-600">{nutrients.protein} g</p></div>
+                  <div className="bg-white p-3 rounded-md shadow-sm text-center"><span className="text-xs text-gray-500">Gorduras</span><p className="text-lg font-bold text-orange-600">{nutrients.fat} g</p></div>
+                  <div className="bg-white p-3 rounded-md shadow-sm text-center"><span className="text-xs text-gray-500">Carbs</span><p className="text-lg font-bold text-purple-600">{nutrients.carbs} g</p></div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// Componente: Login
+// ============================================================================
 const LoaderIcon = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="animate-spin">
     <path d="M12 2.99982V5.99982" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
@@ -14,46 +166,31 @@ const LoaderIcon = () => (
   </svg>
 );
 
-
-export default function Login() {
-  // A prop 'navigation' não existe na web, então a removemos
+function Login({ onLoginSuccess }) { // Recebe a função onLoginSuccess como prop
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // A lógica de negócio permanece a mesma
-  const handleLogin = async () => {
+  const handleLogin = async (e) => {
+    e.preventDefault(); // Previne o recarregamento do formulário
     if (!email || !senha) {
-      alert('Erro: Por favor, preencha o e-mail e a senha.'); // Usamos alert no lugar de Alert.alert
+      alert('Erro: Por favor, preencha o e-mail e a senha.');
       return;
     }
-
     setIsSubmitting(true);
     const apiUrl = 'http://127.0.0.1:8000/api/login';
 
     try {
-      const response = await axios.post(apiUrl, {
-        email: email,
-        senha: senha,
-      });
-
+      const response = await axios.post(apiUrl, { email, senha });
       alert('Sucesso! Login realizado com sucesso!');
-      
-      // Na web, não podemos navegar para uma tela nativa.
-      // Apenas informamos que a navegação aconteceria.
-      console.log("Navegação para 'aguinha' ocorreria aqui.");
-      // window.location.href = '/aguinha'; // Se fosse um site real
-
+      onLoginSuccess(); // Chama a função do componente pai para mudar a tela
     } catch (error) {
-      console.error('--- ERRO NO LOGIN ---');
+      console.error('--- ERRO NO LOGIN ---', error);
       if (error.response) {
-        console.error('Dados do erro:', error.response.data);
         alert(`Erro no Login: ${error.response.data.message || 'Credenciais inválidas.'}`);
       } else if (error.request) {
-        console.error('Erro de rede:', error.request);
         alert('Erro de Conexão: Não foi possível se comunicar com o servidor.');
       } else {
-        console.error('Erro desconhecido:', error.message);
         alert('Erro: Ocorreu um erro inesperado.');
       }
     } finally {
@@ -61,142 +198,55 @@ export default function Login() {
     }
   };
 
-  // O JSX foi convertido de componentes React Native para HTML padrão
   return (
-    <>
-      <style>{`
-        .container {
-          display: flex;
-          flex: 1;
-          background-color: #F0F4F8;
-          justify-content: center;
-          align-items: center;
-          min-height: 100vh;
-          font-family: sans-serif;
-          padding: 20px;
-        }
-        .card {
-          background-color: #FFFFFF;
-          border-radius: 20px;
-          padding: 25px;
-          box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
-          width: 100%;
-          max-width: 400px;
-        }
-        .title {
-          font-size: 28px;
-          font-weight: bold;
-          color: #1A2E44;
-          text-align: center;
-          margin-bottom: 10px;
-        }
-        .subtitle {
-          font-size: 16px;
-          color: #5A6A7D;
-          text-align: center;
-          margin-bottom: 30px;
-        }
-        .label {
-          font-size: 14px;
-          color: #1A2E44;
-          margin-bottom: 8px;
-          margin-top: 15px;
-          font-weight: 500;
-          display: block;
-        }
-        .input {
-          background-color: #F7F8FA;
-          border-radius: 10px;
-          padding: 0 15px;
-          height: 48px;
-          font-size: 16px;
-          border: 1px solid #E0E7EE;
-          color: #1A2E44;
-          width: 100%;
-          box-sizing: border-box; /* Para o padding não aumentar o tamanho */
-        }
-        .button {
-          background-color: #2A72E6;
-          padding: 15px;
-          border-radius: 10px;
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          margin-top: 30px;
-          color: #FFFFFF;
-          font-size: 18px;
-          font-weight: bold;
-          border: none;
-          cursor: pointer;
-          width: 100%;
-        }
-        .button:disabled {
-          background-color: #A9C4F5;
-          cursor: not-allowed;
-        }
-        .registerLinkContainer {
-          margin-top: 25px;
-          text-align: center;
-        }
-        .registerLinkText {
-          font-size: 14px;
-          color: #5A6A7D;
-          cursor: pointer;
-        }
-        .registerLinkTextBold {
-          font-weight: bold;
-          color: #2A72E6;
-        }
-        .animate-spin {
-          animation: spin 1s linear infinite;
-        }
-        @keyframes spin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
-      <div className="container">
-        <div className="card">
-          <p className="title">Bem-vindo de volta!</p>
-          <p className="subtitle">Faça login para continuar.</p>
-
-          <label className="label">E-mail</label>
+    <div className="flex min-h-screen bg-gray-100 justify-center items-center p-4 font-sans">
+        {/* ... JSX do Login ... */}
+      <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-sm">
+        <h1 className="text-3xl font-bold text-gray-800 text-center mb-2">Bem-vindo!</h1>
+        <p className="text-gray-500 text-center mb-8">Faça login para continuar.</p>
+        
+        <form onSubmit={handleLogin}>
+          <label className="block text-sm font-medium text-gray-700 mb-2">E-mail</label>
           <input
-            className="input"
+            className="w-full p-3 border border-gray-300 rounded-lg mb-4 focus:ring-2 focus:ring-blue-500 outline-none"
             placeholder="exemplo@email.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             type="email"
           />
-
-          <label className="label">Senha</label>
+          <label className="block text-sm font-medium text-gray-700 mb-2">Senha</label>
           <input
-            className="input"
+            className="w-full p-3 border border-gray-300 rounded-lg mb-4 focus:ring-2 focus:ring-blue-500 outline-none"
             placeholder="Digite sua senha"
             value={senha}
             onChange={(e) => setSenha(e.target.value)}
             type="password"
           />
-
           <button
-            className="button"
-            onClick={handleLogin}
+            type="submit"
+            className={`w-full text-white p-3 mt-4 rounded-lg font-semibold flex items-center justify-center transition-colors ${isSubmitting ? 'bg-blue-300 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'}`}
             disabled={isSubmitting}
           >
-            {isSubmitting ? (
-              <LoaderIcon />
-            ) : (
-              'Entrar'
-            )}
+            {isSubmitting ? <LoaderIcon /> : 'Entrar'}
           </button>
-          
-          <div className="registerLinkContainer">
-            <p className="registerLinkText">
-              Não tem uma conta? <span className="registerLinkTextBold">Cadastre-se</span>
-            </p>
-          </div>
-        </div>
+        </form>
       </div>
-    </>
+    </div>
   );
 }
+
+// ============================================================================
+// Componente Principal: App (Gerenciador de Telas)
+// ============================================================================
+export default function App() {
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+
+  // Se o usuário estiver logado, mostra o CalorieFinder.
+  // Senão, mostra a tela de Login.
+  if (isLoggedIn) {
+    return <CalorieFinder />;
+  }
+
+  return <Login onLoginSuccess={() => setIsLoggedIn(true)} />;
+}
+
