@@ -22,6 +22,7 @@ class Usuario extends Authenticatable
         'bairro',
         'cidade',
         'uf',
+        'foto',
     ];
 
     protected $hidden = [

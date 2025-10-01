@@ -21,6 +21,7 @@ return new class extends Migration
         $table->string('bairro')->nullable();
         $table->string('cidade')->nullable();
         $table->string('uf', 2)->nullable();
+        $table->string('foto')->nullable();
         $table->timestamps(); 
     });
 }
